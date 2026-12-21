@@ -144,6 +144,9 @@ pub struct PrepareOpts<'a> {
     pub nix_daemon_socket: Option<&'a Path>,
     /// Extra host paths configured by the worker operator (`extra-sandbox-paths`).
     pub extra_sandbox_paths: &'a [String],
+    /// Worker-local `NIX_BUILD_CORES` override so builds scale to the
+    /// worker's CPUs rather than inheriting the hub's core count.
+    pub build_cores: Option<u32>,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -233,6 +236,10 @@ pub fn prepare(
             "NIX_REMOTE".to_owned(),
             format!("unix://{NIX_DAEMON_SOCKET}"),
         );
+    }
+    if let Some(cores) = opts.build_cores {
+        spec.env
+            .insert("NIX_BUILD_CORES".to_owned(), cores.to_string());
     }
     extra::apply_extra_sandbox_paths(&mut spec, opts.extra_sandbox_paths)?;
     if let Some(sh) = opts.bin_sh {
@@ -531,6 +538,34 @@ mod tests {
             .collect();
         assert_eq!(sh_binds.len(), 1);
         assert_eq!(sh_binds[0].0, fs::canonicalize(&custom_sh)?);
+        Ok(())
+    }
+
+    #[test]
+    fn build_cores_overrides_hub_nix_build_cores() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let mut a = min_assignment();
+        a.env.insert("NIX_BUILD_CORES".to_owned(), "4".to_owned());
+
+        let spec = prepare(
+            &a,
+            dir.path(),
+            &[],
+            &PrepareOpts {
+                build_cores: Some(16),
+                ..Default::default()
+            },
+        )?;
+        assert_eq!(
+            spec.env.get("NIX_BUILD_CORES").map(String::as_str),
+            Some("16")
+        );
+
+        let unchanged = prepare(&a, dir.path(), &[], &PrepareOpts::default())?;
+        assert_eq!(
+            unchanged.env.get("NIX_BUILD_CORES").map(String::as_str),
+            Some("4")
+        );
         Ok(())
     }
 }

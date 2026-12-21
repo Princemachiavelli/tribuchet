@@ -5,6 +5,7 @@
 //! Linux the serialized sandbox spec the agent runs the setup stage
 //! with.
 
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -127,11 +128,16 @@ impl ActiveBuild {
             self.dir.join("top.tmpdir.zst"),
             pack_zstd_dir(&self.dir.join("top/build"))?,
         )?;
+        let mut env: HashMap<String, String> = a.env.clone().into_iter().collect();
+        env.insert(
+            "NIX_BUILD_CORES".to_owned(),
+            self.ctx.build_cores.to_string(),
+        );
         let req = sandbox_proto::agent::StartRequest {
             build_id: a.build_id.clone(),
             builder: a.builder.clone(),
             args: a.args.clone(),
-            env: a.env.clone().into_iter().collect(),
+            env,
             tmp_dir_in_sandbox: a.tmp_dir_in_sandbox.clone(),
             profile,
             sandbox_json,
@@ -229,6 +235,7 @@ impl ActiveBuild {
                 recursive_nix: self.recursive_nix(),
                 nix_daemon_socket: None,
                 extra_sandbox_paths: &self.ctx.extra_sandbox_paths,
+                build_cores: Some(self.ctx.build_cores),
             },
         )?;
         tracing::info!(

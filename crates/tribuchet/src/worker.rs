@@ -87,6 +87,8 @@ struct WorkerCtx {
     max_log_size: u64,
     /// memory.max for each build's cgroup.
     build_memory_max_bytes: Option<u64>,
+    /// Cores exposed to each build via `NIX_BUILD_CORES`.
+    build_cores: u32,
     /// Builder gets the host nix-daemon socket bind-mounted in; the
     /// worker advertises the `recursive-nix` feature.
     pub(super) recursive_nix: bool,
@@ -368,7 +370,8 @@ async fn run_async(opts: WorkerConfig) -> Result<()> {
         .min(u32::try_from(opts.agent_sockets.len()).unwrap_or(u32::MAX));
     validate_config(&opts)?;
     let fod_isolation = cfg!(target_os = "linux") && Path::new("/dev/net/tun").exists();
-    tracing::info!(fod_isolation, bin_sh = ?opts.sandbox_bin_sh, extra_sandbox_paths = ?opts.extra_sandbox_paths, "resolved sandbox defaults");
+    let build_cores = opts.resolved_cores();
+    tracing::info!(fod_isolation, build_cores, bin_sh = ?opts.sandbox_bin_sh, extra_sandbox_paths = ?opts.extra_sandbox_paths, "resolved sandbox defaults");
     let emulators = resolve_emulators(&mut opts)?;
     let opts = opts;
     let ctx = Arc::new(WorkerCtx {
@@ -390,6 +393,7 @@ async fn run_async(opts: WorkerConfig) -> Result<()> {
         max_silent_time: Duration::from_secs(opts.max_silent_time_secs),
         max_log_size: opts.max_log_size,
         build_memory_max_bytes: opts.build_memory_max_bytes,
+        build_cores,
         recursive_nix: opts.recursive_nix,
         agents: agents::AgentPool::new(opts.agent_sockets.clone()),
     });

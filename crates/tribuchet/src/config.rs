@@ -223,6 +223,10 @@ pub struct WorkerConfig {
     /// Concurrent build slots.
     #[serde(default = "default_max_jobs")]
     pub max_jobs: u32,
+    /// Cores exposed to each build via `NIX_BUILD_CORES` (mirrors Nix's
+    /// `cores` setting). `0` (default) uses the worker's CPU count.
+    #[serde(default)]
+    pub cores: u32,
     /// Parallel nix-daemon connections importing staged input NARs.
     #[serde(default = "default_import_jobs")]
     pub import_jobs: u32,
@@ -284,6 +288,16 @@ impl WorkerConfig {
             }
         }
     }
+
+    /// Resolved per-build core count (`NIX_BUILD_CORES`), expanding `0`
+    /// to the worker's available CPU count.
+    pub fn resolved_cores(&self) -> u32 {
+        if self.cores == 0 {
+            host_cpus()
+        } else {
+            self.cores
+        }
+    }
 }
 
 fn default_state_dir() -> PathBuf {
@@ -307,11 +321,15 @@ fn default_import_jobs() -> u32 {
 fn default_chunk_store_bytes() -> u64 {
     10 << 30
 }
-fn default_max_jobs() -> u32 {
+fn host_cpus() -> u32 {
     thread::available_parallelism()
         .ok()
         .and_then(|n| u32::try_from(n.get()).ok())
         .unwrap_or(1)
+        .max(1)
+}
+fn default_max_jobs() -> u32 {
+    host_cpus()
 }
 #[cfg(test)]
 mod tests {
@@ -381,6 +399,18 @@ mod tests {
                 "/run/opengl-driver/lib?".to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn worker_cores_default_and_explicit() {
+        let def: WorkerConfig = toml::from_str("hub = \"http://hub:7437\"").unwrap();
+        assert_eq!(def.cores, 0);
+        assert_eq!(def.resolved_cores(), host_cpus());
+
+        let explicit: WorkerConfig =
+            toml::from_str("hub = \"http://hub:7437\"\ncores = 8").unwrap();
+        assert_eq!(explicit.cores, 8);
+        assert_eq!(explicit.resolved_cores(), 8);
     }
 
     #[test]
